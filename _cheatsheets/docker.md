@@ -11,6 +11,17 @@ section:
       prune: docker system prune [--volumes] [--all]
       delete old images: docker image prune --all --filter "until=$(date +'%Y-%m-%dT%H:%M:%S' --date='-365 days')"
       show stopped containers: docker container ls -f status=exited -a
+  - name: backup
+    commands:
+      - title: Pack a volume into .tar.zst
+        command: docker run --rm --network none -e ZSTD_NBTHREADS=0 -v myvolume:/data:ro -v "$PWD":/backup docker/alpine-tar-zstd tar --zstd -cf /backup/volume-$(date +%F).tar.zst -C /data .
+        description: 'Stop whatever writes to the volume first, otherwise tar exits 1 with "file changed as we read it".'
+        options:
+          "-v myvolume:/data:ro": source volume, read-only so the backup cannot damage it
+          "-e ZSTD_NBTHREADS=0": all cores instead of the zstd default of 1, byte for byte the same archive, about 7x faster on a few GiB. ZSTD_CLEVEL does the same for the level
+          "-C /data .": store paths relative to the volume root, without a top level folder
+      - title: Restore a volume
+        command: docker run --rm --network none -v myvolume:/data:rw -v "$PWD":/backup docker/alpine-tar-zstd tar --zstd -xf /backup/volume.tar.zst -C /data
   - name: stats
     commands:
       sort by memory usage: docker stats --no-stream --format "table {{.Name}}\t{{.Container}}\t{{.CPUPerc}}\t{{.MemUsage}}" | LC_ALL=en_US.utf8 sort -k 4 -h
